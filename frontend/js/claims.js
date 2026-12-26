@@ -1,0 +1,83 @@
+let all = [];
+async function init() {
+  let r = await fetch("/api/claims");
+  all = (await r.json()).claims || [];
+  render(all);
+  document
+    .querySelector("#search")
+    .addEventListener("input", (e) =>
+      render(
+        all.filter((c) =>
+          (c.claim_id + c.policy_number)
+            .toLowerCase()
+            .includes(e.target.value.toLowerCase()),
+        ),
+      ),
+    );
+  let id = new URLSearchParams(location.search).get("id");
+  if (id) openClaim(id);
+}
+function render(cs) {
+  document.querySelector("#claims").innerHTML =
+    `<table class="table"><thead><tr><th>CLAIM</th><th>POLICY</th><th>STATUS</th><th>DECISION</th><th>PAYABLE</th><th>GOLD EXPECTED</th><th></th></tr></thead><tbody>${cs.map((c) => `<tr><td><b>${c.claim_id}</b></td><td>${c.policy_number}</td><td><span class="pill ${c.status}">${c.status}</span></td><td>${c.decision || "—"}</td><td>${c.payable_amount == null ? "—" : "₹ " + Number(c.payable_amount).toLocaleString("en-IN")}</td><td>${c.gold_decision ? `${c.gold_decision} · ₹ ${Number(c.gold_payable_amount).toLocaleString("en-IN")}` : "—"}</td><td><button onclick="openClaim('${c.claim_id}')">Review →</button></td></tr>`).join("")}</tbody></table>`;
+}
+async function openClaim(id) {
+  let r = await fetch("/api/claims/" + id);
+  if (!r.ok) return alert("Claim details unavailable");
+  let c = await r.json(),
+    e = c.extracted || {},
+    res = c.result || {};
+  document.querySelector("#detail").hidden = false;
+  document.querySelector("#claimTitle").textContent =
+    id + " · " + c.policy_number;
+  document.querySelector("#status").textContent = c.status;
+  let fields = res.fields || e;
+  document.querySelector("#claimBody").innerHTML = `<div class="fieldgrid">${[
+    ["Patient", fields.patient_name],
+    ["Admission", fields.admission_date],
+    ["Discharge", fields.discharge_date],
+    ["Diagnosis", fields.diagnosis],
+    ["Total billed", fields.total_billed],
+    ["Decision", res.decision],
+  ]
+    .map(
+      ([k, v]) =>
+        `<div class="field"><label>${k}</label><b>${v ?? "Not extracted"}</b></div>`,
+    )
+    .join(
+      "",
+    )}</div><div class="reason"><b>Payable amount: ₹ ${Number(res.payable_amount || 0).toLocaleString("en-IN")}</b><p>${res.reason || "Not adjudicated yet"}</p><small>Policy clauses: ${(res.policy_clauses || []).join(", ") || "—"}</small></div>${c.gold_reference ? `<div class="reason"><b>Gold-set expected result · ${c.gold_reference.claim_id}</b><p>Decision: <strong>${c.gold_reference.decision}</strong> · Expected payable: ₹ ${Number(c.gold_reference.payable_amount || 0).toLocaleString("en-IN")}</p><small>${c.gold_reference.reason || ""} · Source: gold_set_20.json</small></div>` : ""}<h3>Source documents</h3>${(c.documents || []).map((d) => `<div class="doc"><span>${d.filename} · ${d.classification}</span><span>${d.duplicate ? "Duplicate detected" : "Page " + d.page}</span></div>`).join("") || '<p class="muted">No processed documents yet.</p>'}<div class="decisionform"><input id="amount" type="number" step=".01" placeholder="Payable amount" value="${res.payable_amount ?? ""}"><input id="reason" placeholder="Officer reason"><select id="decision"><option>approve</option><option>partial</option><option>reject</option><option>query</option></select><button onclick="saveDecision('${id}')">Save override</button><button type="button" onclick="submitToCore('${id}')">Submit decision to SOAP core</button><button type="button" onclick="checkCoreStatus('${id}')">Check core status</button></div>`;
+  document.querySelector("#decision").value = res.decision || "query";
+}
+async function saveDecision(id) {
+  let body = {
+    decision: document.querySelector("#decision").value,
+    payable_amount: Number(document.querySelector("#amount").value),
+    reason: document.querySelector("#reason").value,
+  };
+  let r = await fetch(`/api/claims/${id}/decision`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (r.ok) {
+    alert("Officer override recorded in audit trail");
+    openClaim(id);
+    init();
+  } else alert("Unable to save decision");
+}
+init();
+
+async function submitToCore(id) {
+  if (!confirm("Submit the current decision to the Starr SOAP core?")) return;
+  let r = await fetch(`/api/claims/${id}/submit`, { method: "POST" }),
+    d = await r.json();
+  if (r.ok) alert("Core submission: " + (d.status || "submitted"));
+  else alert(d.detail || "Core submission failed");
+}
+async function checkCoreStatus(id) {
+  let r = await fetch(`/api/claims/${id}/core-status`),
+    d = await r.json();
+  if (r.ok) alert("Core status: " + JSON.stringify(d));
+  else alert(d.detail || "Core status lookup failed");
+}
