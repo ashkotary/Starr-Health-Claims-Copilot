@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>Claims queue | Starr</title>
+    <link rel="stylesheet" href="/css/styles.css">
+</head>
+
+<body>
+    <aside class="sidebar">
+        <div class="brand"><span class="brandmark">S</span>
+            <div><b>STARR HEALTH</b><small>CLAIMS COPILOT</small></div>
+        </div>
+        <nav><a href="/">▦ &nbsp; Overview</a><a class="active" href="/claims.html">▤ &nbsp; Claims queue</a><a
+                href="/audit.html">◷ &nbsp; Audit trail</a></nav>
+        <div class="sidefoot">Pilot workspace<br><span>India data region</span></div>
+    </aside>
+    <main class="main">
+        <header>
+            <div>
+                <p class="eyebrow">OPERATIONS / CLAIMS</p>
+                <h1>Claims queue</h1>
+                <p class="muted">Select a claim to inspect extracted data and its decision.</p>
+            </div>
+        </header>
+        <section class="panel">
+            <div class="panelhead">
+                <h2>All claims</h2><input id="search" placeholder="Search claim or policy number">
+            </div>
+            <div id="claims" class="tablewrap">Loading…</div>
+        </section>
+        <section class="panel detail" id="detail" hidden>
+            <div class="panelhead">
+                <div>
+                    <p class="eyebrow">CLAIM DETAIL</p>
+                    <h2 id="claimTitle"></h2>
+                </div><span id="status" class="pill"></span>
+            </div>
+            <div id="claimBody"></div>
+        </section>
+    </main>
+    <script src="/js/claims.js"></script>
+</body>
+
+</html>
