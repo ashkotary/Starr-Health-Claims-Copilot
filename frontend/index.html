@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>Starr Health | Claims Copilot</title>
+    <link rel="stylesheet" href="/css/styles.css">
+</head>
+
+<body>
+    <aside class="sidebar">
+        <div class="brand"><span class="brandmark">S</span>
+            <div><b>STARR HEALTH</b><small>CLAIMS COPILOT</small></div>
+        </div>
+        <nav><a class="active" href="/">▦ &nbsp; Overview</a><a href="/claims.html">▤ &nbsp; Claims queue</a><a
+                href="/audit.html">◷ &nbsp; Audit trail</a></nav>
+        <div class="sidefoot">Pilot workspace<br><span>India data region</span></div>
+    </aside>
+    <main class="main">
+        <header>
+            <div>
+                <p class="eyebrow">OPERATIONS / OVERVIEW</p>
+                <h1>Claims overview</h1>
+                <p class="muted">Review, adjudicate and track health claims.</p>
+            </div><a class="button" href="/claims.html">Open claims queue →</a>
+        </header>
+        <section class="stats">
+            <article><span>Total claims</span><strong id="total">—</strong><small>Indexed claims</small></article>
+            <article><span>Ready for review</span><strong id="ready">0</strong><small>Processed claims</small></article>
+            <article><span>Pending</span><strong id="pending">—</strong><small>Awaiting processing</small></article>
+            <article><span>Officer overrides</span><strong id="overrides">0</strong><small>Logged decisions</small>
+            </article>
+        </section>
+        <section class="panel">
+            <div class="panelhead">
+                <div>
+                    <h2>Recent claims</h2>
+                    <p class="muted">Latest indexed claims and processing status</p>
+                </div><a href="/claims.html">View all →</a>
+            </div>
+            <div id="recent" class="tablewrap">Loading claims…</div>
+        </section>
+        <section class="notice"><b>Decision support, not autonomous payment.</b><span>Every decision must be verified by
+                an authorized claims officer before it is sent to the core system.</span></section>
+    </main>
+    <script src="/js/app.js"></script>
+</body>
+
+</html>
