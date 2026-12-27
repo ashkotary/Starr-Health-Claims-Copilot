@@ -83,7 +83,7 @@ def seed_claims():
     for item in load_json(INDEX_PATH, []):
         cid=item["claim_id"]
         claims[cid]={"claim_id":cid,"policy_number":item["policy_number"],"files":item.get("files",[]),
-                     "status":"queued","result":None,"documents":[],"llm_reasoning":None}
+                     "status":"queued","result":None,"documents":[],"hospital_network":None,"llm_reasoning":None}
 seed_claims()
 
 @app.get("/api/health")
@@ -97,6 +97,8 @@ def list_claims():
         gold = gold_reference(c["claim_id"])
         rows.append({"claim_id": c["claim_id"], "policy_number": c["policy_number"], "status": c["status"],
                      "decision": (c.get("result") or {}).get("decision"),
+                     "claim_type": (c.get("result") or {}).get("claim_type"),
+                     "hospital_network": c.get("hospital_network"),
                      "payable_amount": (c.get("result") or {}).get("payable_amount"),
                      "gold_decision": gold.get("decision") if gold else None,
                      "gold_payable_amount": gold.get("payable_amount") if gold else None})
@@ -127,16 +129,18 @@ async def run_claim(claim_id, file_paths, policy_number):
         except Exception as core_error:
             # Keep ingestion available, but do not guess a policy when core data is unavailable.
             claims[claim_id]["member_lookup_error"] = str(core_error)
-        result=adjudicate(extracted, policy_number, member, policy_text)
-        # LLM explains the existing pre-M7 deterministic result; it cannot change it.
+        result=adjudicate(extracted, policy_number, member, policy_text, network=claims[claim_id].get("hospital_network"))
+        # LLM is an explanation layer only; it cannot change the deterministic result.
+        claims[claim_id]["member"] = member
         llm_reasoning = await explain_claim(
-            claim={**claims[claim_id], **extracted}, extracted=extracted,
+            claim=claims[claim_id], extracted=extracted,
             adjudication=result, policy_dir=POLICIES_PATH
         )
         claims[claim_id]["llm_reasoning"] = llm_reasoning
         append_event(claim_id, "llm_policy_reasoning", {
             "status": llm_reasoning.get("status"),
             "summary": llm_reasoning.get("summary"),
+            "clause_analysis": llm_reasoning.get("clause_analysis", []),
             "evidence_gaps": llm_reasoning.get("evidence_gaps", []),
         })
         flags=fraud_signals(claim_id, extracted, claims)
@@ -165,7 +169,7 @@ def load_policy_text():
 @app.post("/api/claims/{claim_id}/upload")
 async def upload_claim(claim_id:str, background:BackgroundTasks, files:list[UploadFile]=File(...), policy_number:str=Form("")):
     if claim_id not in claims:
-        claims[claim_id]={"claim_id":claim_id,"policy_number":policy_number,"files":[],"status":"queued","result":None,"documents":[],"llm_reasoning":None}
+        claims[claim_id]={"claim_id":claim_id,"policy_number":policy_number,"files":[],"status":"queued","result":None,"documents":[],"hospital_network":None,"llm_reasoning":None}
     dest=UPLOADS/claim_id; dest.mkdir(parents=True,exist_ok=True)
     saved=[]
     for f in files:
@@ -190,6 +194,40 @@ def process_existing(claim_id:str, background:BackgroundTasks):
     background.add_task(run_claim,claim_id,paths,claims[claim_id]["policy_number"])
     return {"claim_id":claim_id,"status":"queued"}
 
+class NetworkStatusUpdate(BaseModel):
+    network: Optional[bool] = None
+
+
+@app.post("/api/claims/{claim_id}/network-status")
+async def update_hospital_network(claim_id: str, body: NetworkStatusUpdate):
+    if claim_id not in claims:
+        raise HTTPException(404, "Claim not found")
+    previous = claims[claim_id].get("hospital_network")
+    claims[claim_id]["hospital_network"] = body.network
+    append_event(claim_id, "hospital_network_status_updated",
+                 {"previous": previous, "new": body.network, "source": "officer_workbench"})
+    # Recalculate from already extracted evidence; no document re-upload is needed.
+    extracted = claims[claim_id].get("extracted")
+    if extracted:
+        result = adjudicate(extracted, claims[claim_id].get("policy_number", ""),
+                            claims[claim_id].get("member", {}), load_policy_text(), network=body.network)
+        claims[claim_id]["result"] = result
+        llm_reasoning = await explain_claim(
+            claim=claims[claim_id], extracted=extracted,
+            adjudication=result, policy_dir=POLICIES_PATH
+        )
+        claims[claim_id]["llm_reasoning"] = llm_reasoning
+        append_event(claim_id, "automated_decision_recalculated", result)
+        append_event(claim_id, "llm_policy_reasoning", {
+            "status": llm_reasoning.get("status"),
+            "summary": llm_reasoning.get("summary"),
+            "clause_analysis": llm_reasoning.get("clause_analysis", []),
+            "evidence_gaps": llm_reasoning.get("evidence_gaps", []),
+        })
+    return {"status": "saved", "network": body.network, "result": claims[claim_id].get("result"),
+            "llm_reasoning": claims[claim_id].get("llm_reasoning")}
+
+
 @app.post("/api/claims/{claim_id}/llm-reasoning")
 async def refresh_llm_reasoning(claim_id: str):
     if claim_id not in claims:
@@ -199,12 +237,18 @@ async def refresh_llm_reasoning(claim_id: str):
     if not extracted or not result:
         raise HTTPException(409, "Claim must be processed before LLM reasoning")
     reasoning = await explain_claim(
-        claim={**claims[claim_id], **extracted}, extracted=extracted,
+        claim=claims[claim_id], extracted=extracted,
         adjudication=result, policy_dir=POLICIES_PATH
     )
     claims[claim_id]["llm_reasoning"] = reasoning
-    append_event(claim_id, "llm_policy_reasoning_refreshed", {"status": reasoning.get("status"), "summary": reasoning.get("summary")})
-    return {"llm_reasoning": reasoning, "decision": result.get("decision"), "payable_amount": result.get("payable_amount")}
+    append_event(claim_id, "llm_policy_reasoning_refreshed", {
+        "status": reasoning.get("status"),
+        "summary": reasoning.get("summary"),
+        "clause_analysis": reasoning.get("clause_analysis", []),
+        "evidence_gaps": reasoning.get("evidence_gaps", []),
+    })
+    return {"llm_reasoning": reasoning, "decision": result.get("decision"),
+            "payable_amount": result.get("payable_amount")}
 
 
 class DecisionUpdate(BaseModel):
@@ -262,7 +306,7 @@ async def core_policy(policy_number: str):
         raise HTTPException(502, f"SOAP policy lookup failed: {exc}")
 
 @app.get("/api/audit")
-def audit(claim_id:Optional[str]=None):
+def audit(claim_id: Optional[str] = None):
     return {"events":read_events(claim_id)}
 
 # Automated evaluator contract from the brief. Enabled explicitly for deployments.
@@ -270,7 +314,7 @@ class EvalRequest(BaseModel):
     claim_id:str
     policy_number:str
     files:list[str]
-    network:bool=False
+    network: Optional[bool] = None
 
 @app.post("/api/eval/claims")
 async def eval_claim(req:EvalRequest, background:BackgroundTasks):
@@ -281,6 +325,8 @@ async def eval_claim(req:EvalRequest, background:BackgroundTasks):
     if req.claim_id not in claims:
         claims[req.claim_id] = {"claim_id": req.claim_id, "policy_number": req.policy_number, "files": [], "status": "queued", "result": None, "documents": []}
     claims[req.claim_id]["policy_number"] = req.policy_number
+    # In the client contract, network now means hospital network membership.
+    claims[req.claim_id]["hospital_network"] = req.network
     job_id=uuid.uuid4().hex
     jobs[job_id]={"status":"queued","result":None,"gold_reference":gold_reference(req.claim_id)}
     async def task():
@@ -290,8 +336,9 @@ async def eval_claim(req:EvalRequest, background:BackgroundTasks):
             paths=[]
             for i,url in enumerate(req.files):
                 if url.startswith(("http://","https://")):
-                    if not req.network:
-                        raise ValueError("Set network=true to allow downloading URL files")
+                    # URL retrieval is a deployment capability, separate from hospital network status.
+                    if os.getenv("ENABLE_EVAL_URL_DOWNLOADS", "false").lower() not in ("1", "true", "yes"):
+                        raise ValueError("URL downloads are disabled; enable ENABLE_EVAL_URL_DOWNLOADS for this deployment")
                     import httpx
                     async with httpx.AsyncClient(timeout=45) as client:
                         r=await client.get(url); r.raise_for_status()
@@ -308,7 +355,14 @@ async def eval_claim(req:EvalRequest, background:BackgroundTasks):
             except Exception as core_error:
                 # A missing core lookup routes to query; it must not silently assume a plan.
                 member={}
-            result=adjudicate(extracted,req.policy_number,member,load_policy_text())
+            claims[req.claim_id]["member"] = member
+            result=adjudicate(extracted,req.policy_number,member,load_policy_text(),network=req.network)
+            llm_reasoning = await explain_claim(
+                claim=claims[req.claim_id], extracted=extracted,
+                adjudication=result, policy_dir=POLICIES_PATH
+            )
+            claims[req.claim_id]["llm_reasoning"] = llm_reasoning
+            result["llm_reasoning"] = llm_reasoning
             result["fraud_flags"]=fraud_signals(req.claim_id,extracted,claims)
             # Gold data is an evaluation reference, never substituted for the live prediction.
             result.setdefault("fields", {})
