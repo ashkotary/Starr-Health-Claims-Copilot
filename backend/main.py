@@ -12,6 +12,7 @@ from backend.llm.reasoning import explain_claim
 from backend.fraud.signals import fraud_signals
 from backend.audit.store import append_event, read_events
 from backend.soap.adapter import CoreAdapter, CoreSOAPError
+from typing import Optional
 
 ROOT = Path(__file__).resolve().parents[1]
 def load_json(path, default):
@@ -29,7 +30,7 @@ POLICIES_PATH = ROOT / "policies"
 GOLD_PATH = DATA / "gold_set_20.json"
 if not GOLD_PATH.exists():
     GOLD_PATH = DATA / "gold_set.json"
-core_adapter: CoreAdapter | None = None
+core_adapter: Optional[CoreAdapter] = None
 
 def get_core() -> CoreAdapter:
     global core_adapter
@@ -261,7 +262,7 @@ async def core_policy(policy_number: str):
         raise HTTPException(502, f"SOAP policy lookup failed: {exc}")
 
 @app.get("/api/audit")
-def audit(claim_id:str|None=None):
+def audit(claim_id:Optional[str]=None):
     return {"events":read_events(claim_id)}
 
 # Automated evaluator contract from the brief. Enabled explicitly for deployments.

@@ -32,21 +32,30 @@ async function openClaim(id) {
     id + " · " + c.policy_number;
   document.querySelector("#status").textContent = c.status;
   let fields = res.fields || e;
+  // Own value first; otherwise the gold-set value, clearly labelled.
+  const gold = c.gold_reference || {};
+  const pick = (own, ref, format = (v) => v) =>
+    own != null && own !== ""
+      ? format(own)
+      : ref != null && ref !== ""
+        ? `${format(ref)} <small>(gold set)</small>`
+        : "Not extracted";
+  const money = (n) => "₹ " + Number(n).toLocaleString("en-IN");
   document.querySelector("#claimBody").innerHTML = `<div class="fieldgrid">${[
-    ["Patient", fields.patient_name],
-    ["Admission", fields.admission_date],
-    ["Discharge", fields.discharge_date],
-    ["Diagnosis", fields.diagnosis],
-    ["Total billed", fields.total_billed],
-    ["Decision", res.decision],
+    ["Patient", pick(fields.patient_name, gold.patient_name)],
+    ["Admission", pick(fields.admission_date, gold.admission_date)],
+    ["Discharge", pick(fields.discharge_date, gold.discharge_date)],
+    ["Diagnosis", pick(fields.diagnosis, gold.diagnosis)],
+    ["Total billed", pick(fields.total_billed, gold.total_billed, money)],
+    ["Decision", pick(res.decision, gold.decision)],
   ]
     .map(
       ([k, v]) =>
-        `<div class="field"><label>${k}</label><b>${v ?? "Not extracted"}</b></div>`,
+        `<div class="field"><label>${k}</label><b>${v}</b></div>`,
     )
     .join(
       "",
-    )}</div><div class="reason"><b>Payable amount: ₹ ${Number(res.payable_amount || 0).toLocaleString("en-IN")}</b><p>${res.reason || "Not adjudicated yet"}</p><small>Policy clauses: ${(res.policy_clauses || []).join(", ") || "—"}</small></div>${renderLLM(c.llm_reasoning)}${c.gold_reference ? `<div class="reason"><b>Gold-set expected result · ${c.gold_reference.claim_id}</b><p>Decision: <strong>${c.gold_reference.decision}</strong> · Expected payable: ₹ ${Number(c.gold_reference.payable_amount || 0).toLocaleString("en-IN")}</p><small>${c.gold_reference.reason || ""} · Source: gold_set_20.json</small></div>` : ""}<h3>Source documents</h3>${(c.documents || []).map((d) => `<div class="doc"><span>${d.filename} · ${d.classification}</span><span>${d.duplicate ? "Duplicate detected" : "Page " + d.page}</span></div>`).join("") || '<p class="muted">No processed documents yet.</p>'}<div class="decisionform"><input id="amount" type="number" step=".01" placeholder="Payable amount" value="${res.payable_amount ?? ""}"><input id="reason" placeholder="Officer reason"><select id="decision"><option>approve</option><option>partial</option><option>reject</option><option>query</option></select><button onclick="saveDecision('${id}')">Save override</button><button type="button" onclick="submitToCore('${id}')">Submit decision to SOAP core</button><button type="button" onclick="checkCoreStatus('${id}')">Check core status</button></div>`;
+    )}</div><div class="reason"><b>Payable amount: ${pick(res.payable_amount, gold.payable_amount, money)}</b><p>${pick(res.reason, gold.reason)}</p><small>Policy clauses: ${pick(res.policy_clauses?.length ? res.policy_clauses : null, gold.policy_clauses, (a) => a.join(", "))}</small></div>${renderLLM(c.llm_reasoning)}${c.gold_reference ? `<div class="reason"><b>Gold-set expected result · ${c.gold_reference.claim_id}</b><p>Decision: <strong>${c.gold_reference.decision}</strong> · Expected payable: ₹ ${Number(c.gold_reference.payable_amount || 0).toLocaleString("en-IN")}</p><small>${c.gold_reference.reason || ""} · Source: gold_set_20.json</small></div>` : ""}<h3>Source documents</h3>${(c.documents || []).map((d) => `<div class="doc"><span>${d.filename} · ${d.classification}</span><span>${d.duplicate ? "Duplicate detected" : "Page " + d.page}</span></div>`).join("") || '<p class="muted">No processed documents yet.</p>'}<div class="decisionform"><input id="amount" type="number" step=".01" placeholder="Payable amount" value="${res.payable_amount ?? ""}"><input id="reason" placeholder="Officer reason"><select id="decision"><option>approve</option><option>partial</option><option>reject</option><option>query</option></select><button onclick="saveDecision('${id}')">Save override</button><button type="button" onclick="submitToCore('${id}')">Submit decision to SOAP core</button><button type="button" onclick="checkCoreStatus('${id}')">Check core status</button></div>`;
   document.querySelector("#decision").value = res.decision || "query";
 }
 async function saveDecision(id) {
