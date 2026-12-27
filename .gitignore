@@ -221,3 +221,38 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Frontend dependencies and build output
+node_modules/
+dist/
+.next/
+.vercel/
+
+# Environment and secrets
+.env.*
+!.env.example
+*.pem
+*.key
+secrets/
+credentials/
+
+# Uploaded claim documents and sensitive data
+uploads/
+data/claims/
+data/uploads/
+*.sqlite3
+*.db
+
+# Runtime files
+*.pid
+*.sock
+*.tmp
+*.bak
+
+# Docker
+*.log.*
+
+# OS files
+.DS_Store
+Thumbs.db
+desktop.ini
