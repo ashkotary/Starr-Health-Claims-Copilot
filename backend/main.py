@@ -8,6 +8,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from backend.ingestion.pipeline import process_files
 from backend.adjudication.engine import adjudicate
+from backend.llm.reasoning import explain_claim
 from backend.fraud.signals import fraud_signals
 from backend.audit.store import append_event, read_events
 from backend.soap.adapter import CoreAdapter, CoreSOAPError
@@ -81,7 +82,7 @@ def seed_claims():
     for item in load_json(INDEX_PATH, []):
         cid=item["claim_id"]
         claims[cid]={"claim_id":cid,"policy_number":item["policy_number"],"files":item.get("files",[]),
-                     "status":"queued","result":None,"documents":[]}
+                     "status":"queued","result":None,"documents":[],"llm_reasoning":None}
 seed_claims()
 
 @app.get("/api/health")
@@ -126,6 +127,17 @@ async def run_claim(claim_id, file_paths, policy_number):
             # Keep ingestion available, but do not guess a policy when core data is unavailable.
             claims[claim_id]["member_lookup_error"] = str(core_error)
         result=adjudicate(extracted, policy_number, member, policy_text)
+        # LLM explains the existing pre-M7 deterministic result; it cannot change it.
+        llm_reasoning = await explain_claim(
+            claim={**claims[claim_id], **extracted}, extracted=extracted,
+            adjudication=result, policy_dir=POLICIES_PATH
+        )
+        claims[claim_id]["llm_reasoning"] = llm_reasoning
+        append_event(claim_id, "llm_policy_reasoning", {
+            "status": llm_reasoning.get("status"),
+            "summary": llm_reasoning.get("summary"),
+            "evidence_gaps": llm_reasoning.get("evidence_gaps", []),
+        })
         flags=fraud_signals(claim_id, extracted, claims)
         if flags:
             result["fraud_flags"]=flags
@@ -152,7 +164,7 @@ def load_policy_text():
 @app.post("/api/claims/{claim_id}/upload")
 async def upload_claim(claim_id:str, background:BackgroundTasks, files:list[UploadFile]=File(...), policy_number:str=Form("")):
     if claim_id not in claims:
-        claims[claim_id]={"claim_id":claim_id,"policy_number":policy_number,"files":[],"status":"queued","result":None,"documents":[]}
+        claims[claim_id]={"claim_id":claim_id,"policy_number":policy_number,"files":[],"status":"queued","result":None,"documents":[],"llm_reasoning":None}
     dest=UPLOADS/claim_id; dest.mkdir(parents=True,exist_ok=True)
     saved=[]
     for f in files:
@@ -176,6 +188,23 @@ def process_existing(claim_id:str, background:BackgroundTasks):
     if not paths: raise HTTPException(404,"No local claim files found. Upload files first.")
     background.add_task(run_claim,claim_id,paths,claims[claim_id]["policy_number"])
     return {"claim_id":claim_id,"status":"queued"}
+
+@app.post("/api/claims/{claim_id}/llm-reasoning")
+async def refresh_llm_reasoning(claim_id: str):
+    if claim_id not in claims:
+        raise HTTPException(404, "Claim not found")
+    extracted = claims[claim_id].get("extracted")
+    result = claims[claim_id].get("result")
+    if not extracted or not result:
+        raise HTTPException(409, "Claim must be processed before LLM reasoning")
+    reasoning = await explain_claim(
+        claim={**claims[claim_id], **extracted}, extracted=extracted,
+        adjudication=result, policy_dir=POLICIES_PATH
+    )
+    claims[claim_id]["llm_reasoning"] = reasoning
+    append_event(claim_id, "llm_policy_reasoning_refreshed", {"status": reasoning.get("status"), "summary": reasoning.get("summary")})
+    return {"llm_reasoning": reasoning, "decision": result.get("decision"), "payable_amount": result.get("payable_amount")}
+
 
 class DecisionUpdate(BaseModel):
     decision:str
