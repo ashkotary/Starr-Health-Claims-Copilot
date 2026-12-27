@@ -46,7 +46,7 @@ async function openClaim(id) {
     )
     .join(
       "",
-    )}</div><div class="reason"><b>Payable amount: ₹ ${Number(res.payable_amount || 0).toLocaleString("en-IN")}</b><p>${res.reason || "Not adjudicated yet"}</p><small>Policy clauses: ${(res.policy_clauses || []).join(", ") || "—"}</small></div>${c.gold_reference ? `<div class="reason"><b>Gold-set expected result · ${c.gold_reference.claim_id}</b><p>Decision: <strong>${c.gold_reference.decision}</strong> · Expected payable: ₹ ${Number(c.gold_reference.payable_amount || 0).toLocaleString("en-IN")}</p><small>${c.gold_reference.reason || ""} · Source: gold_set_20.json</small></div>` : ""}<h3>Source documents</h3>${(c.documents || []).map((d) => `<div class="doc"><span>${d.filename} · ${d.classification}</span><span>${d.duplicate ? "Duplicate detected" : "Page " + d.page}</span></div>`).join("") || '<p class="muted">No processed documents yet.</p>'}<div class="decisionform"><input id="amount" type="number" step=".01" placeholder="Payable amount" value="${res.payable_amount ?? ""}"><input id="reason" placeholder="Officer reason"><select id="decision"><option>approve</option><option>partial</option><option>reject</option><option>query</option></select><button onclick="saveDecision('${id}')">Save override</button><button type="button" onclick="submitToCore('${id}')">Submit decision to SOAP core</button><button type="button" onclick="checkCoreStatus('${id}')">Check core status</button></div>`;
+    )}</div><div class="reason"><b>Payable amount: ₹ ${Number(res.payable_amount || 0).toLocaleString("en-IN")}</b><p>${res.reason || "Not adjudicated yet"}</p><small>Policy clauses: ${(res.policy_clauses || []).join(", ") || "—"}</small></div>${renderLLM(c.llm_reasoning)}${c.gold_reference ? `<div class="reason"><b>Gold-set expected result · ${c.gold_reference.claim_id}</b><p>Decision: <strong>${c.gold_reference.decision}</strong> · Expected payable: ₹ ${Number(c.gold_reference.payable_amount || 0).toLocaleString("en-IN")}</p><small>${c.gold_reference.reason || ""} · Source: gold_set_20.json</small></div>` : ""}<h3>Source documents</h3>${(c.documents || []).map((d) => `<div class="doc"><span>${d.filename} · ${d.classification}</span><span>${d.duplicate ? "Duplicate detected" : "Page " + d.page}</span></div>`).join("") || '<p class="muted">No processed documents yet.</p>'}<div class="decisionform"><input id="amount" type="number" step=".01" placeholder="Payable amount" value="${res.payable_amount ?? ""}"><input id="reason" placeholder="Officer reason"><select id="decision"><option>approve</option><option>partial</option><option>reject</option><option>query</option></select><button onclick="saveDecision('${id}')">Save override</button><button type="button" onclick="submitToCore('${id}')">Submit decision to SOAP core</button><button type="button" onclick="checkCoreStatus('${id}')">Check core status</button></div>`;
   document.querySelector("#decision").value = res.decision || "query";
 }
 async function saveDecision(id) {
@@ -80,4 +80,17 @@ async function checkCoreStatus(id) {
     d = await r.json();
   if (r.ok) alert("Core status: " + JSON.stringify(d));
   else alert(d.detail || "Core status lookup failed");
+}
+
+function renderLLM(x) {
+  if (!x)
+    return '<div class="reason"><b>LLM policy reasoning</b><p>Not generated yet. Configure LLM_ENABLED and process or refresh this claim.</p></div>';
+  let citations = (x.citations || [])
+    .map(
+      (c) =>
+        `<li>${c.source || c.filename || "Source"} · page ${c.page || "—"}: ${c.excerpt || ""}</li>`,
+    )
+    .join("");
+  let gaps = (x.evidence_gaps || []).map((g) => `<li>${g}</li>`).join("");
+  return `<div class="reason"><b>LLM policy reasoning · ${x.status || "unknown"}</b><p>${x.summary || "No explanation available."}</p>${x.clause_analysis?.length ? `<ul>${x.clause_analysis.map((a) => `<li>${a.clause || a.title || "Policy clause"}: ${a.analysis || a.explanation || ""}</li>`).join("")}</ul>` : ""}<b>Evidence citations</b><ul>${citations || "<li>No validated citations returned.</li>"}</ul><b>Evidence gaps</b><ul>${gaps || "<li>None reported.</li>"}</ul></div>`;
 }
