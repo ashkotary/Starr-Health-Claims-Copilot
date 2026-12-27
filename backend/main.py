@@ -22,11 +22,11 @@ def load_json(path, default):
         return default
 
 DATA = ROOT / "data"
-UPLOADS = DATA / "uploads"
+UPLOADS = Path("/tmp/uploads") if os.getenv("VERCEL") else DATA / "uploads"
 UPLOADS.mkdir(parents=True, exist_ok=True)
 INDEX_PATH = DATA / "claims_index.json"
 CLAIMS_PATH = DATA / "claims"
-POLICIES_PATH = ROOT / "policies"
+POLICIES_PATH = DATA / "policies"
 GOLD_PATH = DATA / "gold_set_20.json"
 if not GOLD_PATH.exists():
     GOLD_PATH = DATA / "gold_set.json"
