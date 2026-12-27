@@ -126,6 +126,8 @@ Status below reflects the source code in this project archive, not a future-stat
 | Production authentication / RBAC | Not implemented | No officer login or role permissions. |
 | Production database / object storage | Not implemented | Local files and in-memory state are used in this prototype. |
 
+<img width="1315" height="782" alt="image" src="https://github.com/user-attachments/assets/80cdad85-5a8e-4d96-a7c4-34ffc001f4a4" />
+
 ## AI usage log
 
 This section records the AI-related behavior present in this codebase.
