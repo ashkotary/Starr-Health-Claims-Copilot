@@ -1,7 +1,7 @@
 import json, os
 from datetime import datetime, timezone
 from pathlib import Path
-PATH=Path(__file__).resolve().parents[2]/"data"/"audit.jsonl"
+PATH = (Path("/tmp") if os.getenv("VERCEL") else Path(__file__).resolve().parents[2] / "data") / "audit.jsonl"
 def append_event(claim_id,event,payload):
     PATH.parent.mkdir(parents=True,exist_ok=True)
     row={"timestamp":datetime.now(timezone.utc).isoformat(),"claim_id":claim_id,"event":event,"payload":payload}
