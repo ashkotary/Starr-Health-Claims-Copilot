@@ -21,7 +21,7 @@ def load_json(path, default):
     except Exception:
         return default
 
-DATA = ROOT / "data"
+DATA = ROOT / "Data"
 UPLOADS = Path("/tmp/uploads") if os.getenv("VERCEL") else DATA / "uploads"
 UPLOADS.mkdir(parents=True, exist_ok=True)
 INDEX_PATH = DATA / "claims_index.json"
