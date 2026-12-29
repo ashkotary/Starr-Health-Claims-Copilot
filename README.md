@@ -57,6 +57,7 @@ Stop the stack with:
 docker compose down
 
 LIVE-LINK  : https://starr-health-claims-copilot-ivp3drpa2-ashkotarys-projects.vercel.app/ 
+API LIVE LINK : https://starr-health-claims-copilot-ivp3drpa2-ashkotarys-projects.vercel.app/docs
 
 .env.example
 # Evaluation hook (enable only in the test/deployment environment)
