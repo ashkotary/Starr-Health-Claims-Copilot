@@ -27,7 +27,15 @@ python -m venv .venv
 .venv\Scripts\Activate
 python -m pip install --upgrade pip
 pip install -r requirements.txt
-Copy-Item .env.example .env
+Copy .env.example .env
+```
+
+Start the app from the project root:
+
+```bash
+python -m uvicorn backend.main:app --reload --port 8000 --env-file .env
+```
+
 
 Open:
 
