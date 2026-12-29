@@ -1,65 +1,155 @@
 # Starr Health Claims Copilot — Architecture
 
-## 1. Purpose and scope
+## Architecture
 
-This document describes the target architecture for the Starr Health Claims Copilot. The system assists claims officers by extracting evidence from claim documents, applying deterministic policy rules, explaining relevant policy clauses with citations, detecting fraud indicators, and preparing reviewed decisions for submission to the SOAP core system.
-
-The Copilot is decision support. It must preserve human review and must not silently treat an automated recommendation or a gold-set reference as an officer-approved decision.
-
-## 2. Architecture diagram
-
+``` mermaid
 flowchart TB
-    UP[Claim documents] --> Q[[Job queue]]
-    Q --> ING[Document ingestion<br/>OCR or vision model]
-    ING --> RUL[Deterministic rules engine]
-    POL[(Policy wording)] --> LLM
-    RUL --> LLM[LLM clause reasoning<br/>with citations]
-    LLM --> FRD[Fraud signals]
-    FRD --> WB[Officer workbench]
-    WB --> SOAP[SOAP core adapter]
-    SOAP <--> CORE[(Insurance core system)]
-    ING -.-> AUD[(Audit log)]
-    FRD -.-> AUD
+    DOC[Claim Documents] --> Q[Job Queue]
+    Q --> ING[Document Ingestion<br/>OCR / Vision]
+    ING --> RULES[Deterministic Rules Engine]
+    ING --> LLM[LLM Clause Reasoning<br/>with Citations]
+    POLICY[(Policy Wording)] --> LLM
+    RULES --> FRAUD[Fraud Signals]
+    LLM --> FRAUD
+    FRAUD --> WB[Officer Workbench]
+    WB --> SOAP[SOAP Core Adapter]
+    SOAP <--> CORE[(Insurance Core System)]
+    ING -.-> AUD[(Audit Log)]
+    FRAUD -.-> AUD
     WB -.-> AUD
     SOAP -.-> AUD
-    AUD --> EV[Evals against gold set]
-
-![alt text](image-3.png)
+    AUD --> EVAL[Gold-set Evaluation]
 ```
 
-### Processing sequence
+## Processing Workflow
 
-1. **Intake:** The API validates the claim identifier, policy number, file metadata and permitted source URLs. It creates a claim/job record and enqueues work.
-2. **Queued ingestion:** Workers download permitted files, calculate hashes, store originals, and run OCR or a vision model asynchronously.
-3. **Normalization:** Extracted values are normalized into a versioned claim-facts schema. Low-confidence or conflicting values are marked for officer verification; source page/image references are retained.
-4. **Parallel assessment:** The deterministic rules engine calculates coverage and payable components. Clause reasoning retrieves relevant policy passages and produces a cited explanation. The LLM does not calculate or override payable amounts.
-5. **Fraud signals:** Deterministic checks identify anomalies such as duplicate bills, impossible dates, total mismatches and name/age mismatches. A flag is an investigation signal, not proof of fraud.
-6. **Officer workbench:** The officer sees source documents, extracted facts, confidence, policy clauses, calculations, fraud signals and any system recommendation. The officer can accept, change or query the recommendation with a reason.
-7. **Core integration:** Only an authorized, reviewed decision is submitted through the SOAP adapter. The adapter records request identifiers, retries safe operations, and reconciles core status.
-8. **Audit and evaluation:** Each material event is recorded. Evaluation compares system outputs with the benchmark without feeding benchmark answers into live adjudication.
+  -----------------------------------------------------------------------
+  Step                                Process
+  ----------------------------------- -----------------------------------
+  1                                   Receive claim documents and create
+                                      a processing job.
 
+  2                                   Queue the job for asynchronous
+                                      document ingestion.
 
-##  Decision and safety invariants
+  3                                   Extract information from documents
+                                      using OCR or a vision model.
 
-1. The rules engine is the sole source of arithmetic payable calculations.
-2. The LLM may explain and classify policy clauses, but its output is advisory and citation-bound.
-3. A missing policy/member lookup, missing required facts or conflicting documents should lead to `query` or manual review, not guessed values.
-4. Fraud flags are explainable indicators and must be reviewed; a flag alone is not a fraud finding.
-5. Only an officer-approved decision may be sent to the SOAP core.
-6. Every override, submission attempt, retry and reconciliation result is auditable.
-7. Gold-set values are never substituted into a live claim result.
-8. Reprocessing records the extractor, ruleset, prompt, model and policy versions used.
+  4                                   Run deterministic claim rules and
+                                      LLM policy-clause reasoning with
+                                      citations.
 
-## Trade-offs and design decisions
+  5                                   Generate fraud indicators for
+                                      possible anomalies.
 
-| Decision | Benefit | Cost / trade-off |
-|---|---|---|
-| Async queue rather than synchronous processing | Handles large PDFs, slow OCR and retries without request timeouts | Requires queue operations, worker monitoring and job persistence |
-| Deterministic rules for money | Reproducible, testable and auditable calculations | Policy rules must be carefully encoded and versioned |
-| LLM for clause explanation, not arithmetic | Better natural-language explanations while containing hallucination risk | Retrieval quality and citation validation remain essential |
-| Store source documents and field provenance | Supports officer verification and audit | More storage and data-governance work |
-| Human approval before SOAP submission | Reduces risk of incorrect automated decisions reaching core | Adds officer workload and may increase turnaround time |
-| Separate gold-set evaluation | Prevents benchmark leakage and measures actual system performance | Requires a maintained, versioned benchmark and evaluation pipeline |
-| Durable queue and database for production | Survives restarts and supports multiple workers/instances | More infrastructure than an in-memory prototype |
-| Append-only audit events | Supports traceability and incident investigation | Requires retention, access and privacy controls |
+  6                                   Present the evidence and results in
+                                      the officer workbench.
 
+  7                                   Submit the officer-approved
+                                      decision through the SOAP core
+                                      adapter.
+
+  8                                   Record processing events in the
+                                      audit log and evaluate results
+                                      against the gold set.
+  -----------------------------------------------------------------------
+
+## Main Components
+
+  -----------------------------------------------------------------------
+  Component                           Purpose
+  ----------------------------------- -----------------------------------
+  Job Queue                           Supports asynchronous processing.
+
+  OCR / Vision                        Extracts information from claim
+                                      documents.
+
+  Deterministic Rules Engine          Applies claim rules and calculates
+                                      the payable amount.
+
+  LLM Reasoning                       Explains relevant policy clauses
+                                      and provides citations.
+
+  Fraud Signals                       Highlights anomalies for
+                                      investigation.
+
+  Officer Workbench                   Supports human review and approval.
+
+  SOAP Core Adapter                   Communicates approved decisions
+                                      with the insurance core system.
+
+  Audit Log                           Maintains traceability of
+                                      processing and decisions.
+
+  Gold-set Evaluation                 Measures system performance against
+                                      reference cases.
+  -----------------------------------------------------------------------
+
+## Core Data Model
+
+  -----------------------------------------------------------------------
+  Data                                Description
+  ----------------------------------- -----------------------------------
+  Claim                               Claim identifier and submitted
+                                      claim information.
+
+  Claim Document                      Original document and extracted
+                                      content.
+
+  Policy Wording                      Policy text and clause references
+                                      used for reasoning.
+
+  Rule Result                         Deterministic decision and payable
+                                      calculation.
+
+  LLM Explanation                     Clause-based explanation with
+                                      citations.
+
+  Fraud Signal                        Potential anomaly identified for
+                                      officer review.
+
+  Officer Decision                    Reviewed and approved claim
+                                      outcome.
+
+  Audit Event                         Record of processing, review, and
+                                      core-system actions.
+  -----------------------------------------------------------------------
+
+## Safety Principles
+
+-   The deterministic rules engine is the authority for the decision and
+    payable calculation.
+-   The LLM only explains policy clauses with citations; it must not
+    change the deterministic result.
+-   Fraud signals are indicators for investigation, not proof of fraud.
+-   Officer approval is required before submitting a decision to the
+    core system.
+-   Audit records support traceability.
+-   Gold-set evaluation is kept separate from live claim decisions.
+
+## Design Trade-offs
+
+  -----------------------------------------------------------------------
+  Design choice           Benefit                 Trade-off
+  ----------------------- ----------------------- -----------------------
+  Asynchronous queue      Supports long-running   Requires job and
+                          document processing.    failure management.
+
+  Deterministic rules     Repeatable and          Rules need maintenance
+                          auditable calculations. when policy
+                                                  requirements change.
+
+  LLM with citations      Helps explain policy    Requires evidence
+                          wording.                checks and human
+                                                  review.
+
+  Officer approval        Adds human control      Adds a review step.
+                          before submission.      
+
+  Fraud indicators        Helps identify claims   May produce false
+                          needing attention.      positives.
+
+  Gold-set evaluation     Helps measure quality.  Requires reliable
+                                                  labelled reference
+                                                  cases.
+  -----------------------------------------------------------------------
