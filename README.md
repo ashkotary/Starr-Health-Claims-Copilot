@@ -21,8 +21,7 @@ Decisions: approve = pay in full, partial = pay less than billed, reject = nothi
 
 Run from the repository root (`starr-health-claims-copilot/`).
 
-### Windows PowerShell
-
+### Windows PowerShell ### Docker Compose
 ```powershell
 python -m venv .venv
 .venv\Scripts\Activate
@@ -48,6 +47,8 @@ Stop the stack with:
 
 ```bash
 docker compose down
+
+LIVE-LINK  : https://starr-health-claims-copilot-ivp3drpa2-ashkotarys-projects.vercel.app/ 
 
 .env.example
 # Evaluation hook (enable only in the test/deployment environment)
